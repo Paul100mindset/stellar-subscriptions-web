@@ -307,10 +307,11 @@ export async function walkEvents<T>(
   filters: rpc.Api.EventFilter[],
   decoder: (event: rpc.Api.EventResponse) => T,
   startLedger: number,
-): Promise<{ events: T[]; latestLedger: number }> {
+): Promise<{ events: T[]; latestLedger: number; truncated: boolean }> {
   const events: T[] = [];
   let cursor: string | undefined;
   let latestLedger = startLedger;
+  let truncated = true;
 
   for (let page = 0; page < MAX_PAGES; page++) {
     const res = await withRetry(() =>
@@ -323,11 +324,14 @@ export async function walkEvents<T>(
     );
     latestLedger = res.latestLedger;
     for (const event of res.events) events.push(decoder(event));
-    if (!res.cursor || cursorLedger(res.cursor) >= res.latestLedger) break;
+    if (!res.cursor || cursorLedger(res.cursor) >= res.latestLedger) {
+      truncated = false;
+      break;
+    }
     cursor = res.cursor;
   }
 
-  return { events, latestLedger };
+  return { events, latestLedger, truncated };
 }
 
 /** Oldest and latest ledger the RPC node still holds events for. */
