@@ -91,6 +91,10 @@ export function ChargeAllButton() {
 
   const handleClose = useCallback(() => setState({ phase: 'idle' }), []);
 
+  const handleRetrySkipped = useCallback(() => {
+    setState({ phase: 'confirming' });
+  }, []);
+
   const chargedCount = state.phase === 'done' ? state.results.filter((r) => r.status === 'charged').length : 0;
 
   return (
@@ -134,7 +138,10 @@ export function ChargeAllButton() {
                 </li>
               ))}
             </ul>
-            <div className="mt-6 flex justify-end">
+            <div className="mt-6 flex justify-end gap-2">
+              {chargedCount < state.results.length && (
+                <button type="button" onClick={handleRetrySkipped} className="btn-secondary">Retry skipped</button>
+              )}
               <button type="button" onClick={handleClose} className="btn-primary">Close</button>
             </div>
           </div>

@@ -118,6 +118,13 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     setAccountSwitched(false);
   }, []);
 
+  // Auto-clear the account-switch warning after a few seconds.
+  useEffect(() => {
+    if (!accountSwitched) return;
+    const timer = setTimeout(clearAccountSwitchWarning, 5000);
+    return () => clearTimeout(timer);
+  }, [accountSwitched, clearAccountSwitchWarning]);
+
   const setNetwork = useCallback((next: Network) => {
     if (!isValidNetwork(next)) {
       throw new Error(`Invalid network: ${String(next)}`);
