@@ -4,6 +4,7 @@ import { useCallback, useContext, useMemo } from 'react';
 import { WalletContext } from '@/hooks/useWallet';
 import { useSubscriptionNotes } from '@/hooks/useSubscriptionNotes';
 import { useToken } from '@/hooks/useToken';
+import { buildCsv } from '@/lib/csv';
 import type { Network } from '@/types';
 
 export interface Subscriber {
@@ -34,12 +35,7 @@ function formatAmount(rawAmount: bigint | string, decimals: number): string {
   return fracPart.length > 0 ? `${negative ? '-' : ''}${intPart}.${fracPart}` : `${negative ? '-' : ''}${intPart}`;
 }
 
-function escapeCsvField(value: string): string {
-  if (/[",\r\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
-  return value;
-}
-
-function buildCsv(subscribers: Subscriber[]): string {
+function buildSubscribersCsv(subscribers: Subscriber[]): string {
   const header = ['Subscriber Address', 'Token Symbol', 'Token Address', 'Raw Amount', 'Formatted Amount', 'Status'];
   const rows = subscribers.map((s) => [
     s.address, s.tokenSymbol, s.tokenAddress,
@@ -47,7 +43,7 @@ function buildCsv(subscribers: Subscriber[]): string {
     `${formatAmount(s.rawAmount, s.decimals)} ${s.tokenSymbol}`,
     s.status,
   ]);
-  return [header, ...rows].map((row) => row.map((f) => escapeCsvField(String(f))).join(',')).join('\r\n');
+  return buildCsv([header, ...rows]);
 }
 
 function TokenSymbol({ tokenAddress }: { tokenAddress: string }) {
@@ -69,7 +65,7 @@ export default function SubscriberTable({ subscribers, fileName = 'subscribers.c
   );
 
   const handleDownloadCsv = useCallback(() => {
-    const csv = buildCsv(subscribers);
+    const csv = buildSubscribersCsv(subscribers);
     const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
