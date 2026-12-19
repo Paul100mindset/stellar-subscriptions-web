@@ -96,37 +96,48 @@ describe('describeAffordability', () => {
 
 describe('getAffordabilityInfo', () => {
   it('reports sufficient when balance covers the charge', () => {
-    const info = getAffordabilityInfo(100n, 500n);
+    const info = getAffordabilityInfo(100n, 500n, 10n, 'XLM', 7);
     expect(info.sufficient).toBe(true);
   });
 
   it('reports insufficient when balance does not cover the charge', () => {
-    const info = getAffordabilityInfo(100n, 50n);
+    const info = getAffordabilityInfo(100n, 50n, 10n, 'XLM', 7);
     expect(info.sufficient).toBe(false);
   });
 
   it('includes a shortfall message when insufficient', () => {
-    const info = getAffordabilityInfo(100n, 50n);
+    const info = getAffordabilityInfo(100n, 50n, 10n, 'XLM', 7);
     expect(info.sufficient).toBe(false);
     expect(typeof info.message).toBe('string');
     expect(info.message.length).toBeGreaterThan(0);
   });
 
+  it('formats the shortfall using the token decimals', () => {
+    const info = getAffordabilityInfo(0n, 10_000_000n, 10_000_000n, 'XLM', 7);
+    expect(info.sufficient).toBe(false);
+    expect(info.message).toContain('Balance short by 1 XLM.');
+  });
+
+  it('formats fractional shortfalls using the token decimals', () => {
+    const info = getAffordabilityInfo(0n, 12_500_000n, 12_500_000n, 'XLM', 7);
+    expect(info.message).toContain('Balance short by 1.25 XLM.');
+  });
+
   it('reports chargesAffordable for a normal balance', () => {
-    const info = getAffordabilityInfo(100n, 500n);
+    const info = getAffordabilityInfo(100n, 500n, 10n, 'XLM', 7);
     expect(info.chargesAffordable).toBe(5n);
   });
 
   it('handles balance > 1000 * amountPerCharge', () => {
     const amountPerCharge = 10n;
     const balance = 1000n * amountPerCharge + 500n;
-    const info = getAffordabilityInfo(amountPerCharge, balance);
+    const info = getAffordabilityInfo(amountPerCharge, balance, 10n, 'XLM', 7);
     expect(info.sufficient).toBe(true);
     expect(info.chargesAffordable).toBeGreaterThan(1000n);
   });
 
   it('handles amountPerCharge === 0n', () => {
-    const info = getAffordabilityInfo(0n, 500n);
+    const info = getAffordabilityInfo(0n, 500n, 0n, 'XLM', 7);
     expect(typeof info.sufficient).toBe('boolean');
   });
 
