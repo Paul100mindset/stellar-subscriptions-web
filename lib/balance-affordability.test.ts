@@ -129,4 +129,11 @@ describe('getAffordabilityInfo', () => {
     const info = getAffordabilityInfo(0n, 500n);
     expect(typeof info.sufficient).toBe('boolean');
   });
+
+  it('does not throw when amountPerCharge is 0n', () => {
+    const info = getAffordabilityInfo(100n, 0n, 0n, 'XLM');
+    expect(info.chargesAffordable).toBe(0n);
+    expect(info.sufficient).toBe(true);
+    expect(info.message).toContain('No charges configured');
+  });
 });

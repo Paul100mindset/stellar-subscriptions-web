@@ -70,7 +70,7 @@ export function getAffordabilityInfo(
   message: string;
 } {
   const sufficient = balanceSufficient(balance, committedSpend);
-  const chargesAffordable = balance / amountPerCharge;
+  const chargesAffordable = amountPerCharge === 0n ? 0n : balance / amountPerCharge;
 
   let message = "";
   if (!sufficient) {
