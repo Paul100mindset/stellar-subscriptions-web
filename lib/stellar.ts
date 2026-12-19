@@ -22,17 +22,39 @@ import type { Network, TxPhase, TxResult } from "@/types";
 
 interface NetworkConfig {
   label: string;
+  /** Primary RPC URL, kept for callers that only need one endpoint. */
   rpcUrl: string;
+  /** Every configured RPC URL, primary first, for failover. */
+  rpcUrls: string[];
   passphrase: string;
   explorer: string;
   /** Funded account used only as the source of read simulations. */
   readAccount: string | null;
 }
 
+/**
+ * Parse a comma-separated RPC URL list into trimmed, non-empty URLs, keeping
+ * the primary first. Falls back to `fallback` when nothing is configured.
+ */
+export function parseRpcUrls(raw: string | undefined, fallback: string): string[] {
+  const urls = (raw ?? "")
+    .split(",")
+    .map((url) => url.trim())
+    .filter(Boolean);
+  return urls.length > 0 ? urls : [fallback];
+}
+
+const TESTNET_RPC_URLS = parseRpcUrls(
+  process.env.NEXT_PUBLIC_TESTNET_RPC_URL,
+  "https://soroban-testnet.stellar.org",
+);
+const MAINNET_RPC_URLS = parseRpcUrls(process.env.NEXT_PUBLIC_MAINNET_RPC_URL, "https://mainnet.sorobanrpc.com");
+
 export const NETWORKS: Record<Network, NetworkConfig> = {
   testnet: {
     label: "Testnet",
-    rpcUrl: process.env.NEXT_PUBLIC_TESTNET_RPC_URL || "https://soroban-testnet.stellar.org",
+    rpcUrl: TESTNET_RPC_URLS[0],
+    rpcUrls: TESTNET_RPC_URLS,
     passphrase: Networks.TESTNET,
     explorer: "https://stellar.expert/explorer/testnet",
     readAccount:
@@ -40,7 +62,8 @@ export const NETWORKS: Record<Network, NetworkConfig> = {
   },
   mainnet: {
     label: "Mainnet",
-    rpcUrl: process.env.NEXT_PUBLIC_MAINNET_RPC_URL || "https://mainnet.sorobanrpc.com",
+    rpcUrl: MAINNET_RPC_URLS[0],
+    rpcUrls: MAINNET_RPC_URLS,
     passphrase: Networks.PUBLIC,
     explorer: "https://stellar.expert/explorer/public",
     readAccount: process.env.NEXT_PUBLIC_MAINNET_READ_ACCOUNT || null,
@@ -57,16 +80,50 @@ export const explorerAccountUrl = (network: Network, account: string) =>
   `${NETWORKS[network].explorer}/account/${account}`;
 export const explorerContractUrl = (network: Network, id: string) => `${NETWORKS[network].explorer}/contract/${id}`;
 
-const servers = new Map<Network, rpc.Server>();
+const servers = new Map<Network, rpc.Server[]>();
+/** Index of the RPC URL currently preferred for each network. */
+const activeIndex = new Map<Network, number>();
 
-export function getServer(network: Network): rpc.Server {
-  let server = servers.get(network);
-  if (!server) {
-    const url = NETWORKS[network].rpcUrl;
-    server = new rpc.Server(url, { allowHttp: url.startsWith("http://") });
-    servers.set(network, server);
+function serversFor(network: Network): rpc.Server[] {
+  let list = servers.get(network);
+  if (!list) {
+    list = NETWORKS[network].rpcUrls.map(
+      (url) => new rpc.Server(url, { allowHttp: url.startsWith("http://") }),
+    );
+    servers.set(network, list);
   }
-  return server;
+  return list;
+}
+
+/** The RPC server currently preferred for `network` (the primary until it fails). */
+export function getServer(network: Network): rpc.Server {
+  const list = serversFor(network);
+  return list[activeIndex.get(network) ?? 0] ?? list[0];
+}
+
+/**
+ * Run `fn` against the preferred RPC server for `network`, failing over to the
+ * next configured URL when a call fails. Each endpoint gets its own retry
+ * budget via {@link withRetry}; once an endpoint is exhausted the next one is
+ * tried, and the last error is rethrown if every endpoint fails.
+ */
+export async function withRpc<T>(network: Network, fn: (server: rpc.Server) => Promise<T>): Promise<T> {
+  const list = serversFor(network);
+  const start = activeIndex.get(network) ?? 0;
+  let lastError: unknown;
+  for (let offset = 0; offset < list.length; offset++) {
+    const index = (start + offset) % list.length;
+    try {
+      const result = await withRetry(() => fn(list[index]));
+      activeIndex.set(network, index);
+      return result;
+    } catch (e) {
+      lastError = e;
+      // Contract errors are deterministic: retrying another node won't help.
+      if (e instanceof ContractError) throw e;
+    }
+  }
+  throw lastError;
 }
 
 /**
@@ -175,7 +232,7 @@ export async function readContract<T>(
     .setTimeout(30)
     .build();
 
-  const sim = await withRetry(() => getServer(network).simulateTransaction(tx));
+  const sim = await withRpc(network, (server) => server.simulateTransaction(tx));
   if (rpc.Api.isSimulationError(sim)) throw explainError(sim.error, errors);
   const retval = sim.result?.retval;
   return (retval ? scValToNative(retval) : undefined) as T;
@@ -201,11 +258,10 @@ export async function invokeContract(
   args: xdr.ScVal[],
   errors: ErrorTable,
 ): Promise<TxResult> {
-  const server = getServer(ctx.network);
   const passphrase = NETWORKS[ctx.network].passphrase;
 
   ctx.onPhase?.("building");
-  const account = await withRetry(() => server.getAccount(ctx.source)).catch((e: unknown) => {
+  const account = await withRpc(ctx.network, (server) => server.getAccount(ctx.source)).catch((e: unknown) => {
     throw new ContractError(
       "This account isn't funded on this network yet, so it can't send transactions.",
       e instanceof Error ? e.message : String(e),
@@ -216,7 +272,7 @@ export async function invokeContract(
     .setTimeout(120)
     .build();
 
-  const sim = await withRetry(() => server.simulateTransaction(built));
+  const sim = await withRpc(ctx.network, (server) => server.simulateTransaction(built));
   if (rpc.Api.isSimulationError(sim)) throw explainError(sim.error, errors);
   const prepared = rpc.assembleTransaction(built, sim).build();
 
@@ -224,7 +280,7 @@ export async function invokeContract(
   const signed = TransactionBuilder.fromXDR(await ctx.sign(prepared.toXDR()), passphrase);
 
   ctx.onPhase?.("submitting");
-  const sent = await server.sendTransaction(signed);
+  const sent = await withRpc(ctx.network, (server) => server.sendTransaction(signed));
   if (sent.status === "ERROR" || sent.status === "TRY_AGAIN_LATER") {
     throw new ContractError(
       sent.status === "TRY_AGAIN_LATER"
@@ -235,7 +291,7 @@ export async function invokeContract(
   }
 
   ctx.onPhase?.("confirming");
-  const final = await confirm(server, sent.hash);
+  const final = await confirm(ctx.network, sent.hash);
   if (final.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
     throw new ContractError(
       "The transaction was included but failed, so nothing changed on-chain.",
@@ -254,10 +310,14 @@ export async function invokeContract(
   return { hash: sent.hash, returnValue };
 }
 
-async function confirm(server: rpc.Server, hash: string, timeoutMs = 60_000): Promise<rpc.Api.GetTransactionResponse> {
+async function confirm(
+  network: Network,
+  hash: string,
+  timeoutMs = 60_000,
+): Promise<rpc.Api.GetTransactionResponse> {
   const started = Date.now();
   for (;;) {
-    const res = await withRetry(() => server.getTransaction(hash));
+    const res = await withRpc(network, (server) => server.getTransaction(hash));
     if (res.status !== rpc.Api.GetTransactionStatus.NOT_FOUND) return res;
     if (Date.now() - started > timeoutMs) {
       throw new ContractError(
@@ -270,7 +330,7 @@ async function confirm(server: rpc.Server, hash: string, timeoutMs = 60_000): Pr
 }
 
 export async function getLatestLedger(network: Network): Promise<number> {
-  const res = await withRetry(() => getServer(network).getLatestLedger());
+  const res = await withRpc(network, (server) => server.getLatestLedger());
   return res.sequence;
 }
 
@@ -295,7 +355,7 @@ export function cursorLedger(cursor: string): number {
  * ledger or after {@link MAX_PAGES} pages.
  */
 export async function walkEvents<T>(
-  server: rpc.Server,
+  server: rpc.Server | Network,
   filters: rpc.Api.EventFilter[],
   decoder: (event: rpc.Api.EventResponse) => T,
   startLedger: number,
@@ -305,14 +365,16 @@ export async function walkEvents<T>(
   let latestLedger = startLedger;
 
   for (let page = 0; page < MAX_PAGES; page++) {
-    const res = await withRetry(() =>
-      server.getEvents({
-        startLedger: cursor ? undefined : startLedger,
-        cursor,
-        filters,
-        limit: PAGE_SIZE,
-      }),
-    );
+    const params = {
+      startLedger: cursor ? undefined : startLedger,
+      cursor,
+      filters,
+      limit: PAGE_SIZE,
+    };
+    const res =
+      typeof server === "string"
+        ? await withRpc(server, (s) => s.getEvents(params))
+        : await withRetry(() => server.getEvents(params));
     latestLedger = res.latestLedger;
     for (const event of res.events) events.push(decoder(event));
     if (!res.cursor || cursorLedger(res.cursor) >= res.latestLedger) break;
@@ -324,6 +386,6 @@ export async function walkEvents<T>(
 
 /** Oldest and latest ledger the RPC node still holds events for. */
 export async function getEventWindow(network: Network): Promise<{ oldest: number; latest: number }> {
-  const health = await withRetry(() => getServer(network).getHealth());
+  const health = await withRpc(network, (server) => server.getHealth());
   return { oldest: health.oldestLedger, latest: health.latestLedger };
 }
