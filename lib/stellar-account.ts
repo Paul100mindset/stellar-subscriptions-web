@@ -1,9 +1,13 @@
 import { withRpc, type Network } from "@/lib/stellar";
+import { getServer } from "@/lib/stellar";
+import type { Network } from "@/types";
 
 /**
  * Check if an account exists on the given network by attempting to fetch its details.
  */
 export async function isAccountFunded(address: string, network: Network = "testnet"): Promise<boolean> {
+export async function isAccountFunded(address: string, network: Network): Promise<boolean> {
+  const server = getServer(network);
   try {
     await withRpc(network, (server) => server.getAccount(address));
     return true;
