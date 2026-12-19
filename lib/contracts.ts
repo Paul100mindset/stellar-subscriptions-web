@@ -12,6 +12,7 @@ import {
   LEDGER_SECONDS,
   NETWORKS,
   arg,
+  eventWindowStart,
   getEventWindow,
   invokeContract,
   readContract,
@@ -398,7 +399,7 @@ export interface SubscribeInput {
  * terms and approves the contract to pull up to the cap from their balance.
  * Returns the new subscription id.
  */
-export async function subscribe(ctx: WriteCtx, input: SubscribeInput): Promise<TxResult & { id: number }> {
+export async function subscribe(ctx: WriteCtx, input: SubscribeInput): Promise<TxResult & { id: number | null }> {
   const result = await invokeContract(
     ctx,
     ids(ctx.network).subscription,
@@ -414,7 +415,17 @@ export async function subscribe(ctx: WriteCtx, input: SubscribeInput): Promise<T
     ],
     SUBSCRIPTION_ERRORS,
   );
-  return { ...result, id: toNumber(result.returnValue) };
+  // The transaction is confirmed either way; if the return value is missing or
+  // unreadable we still report success with the hash rather than throwing.
+  let id: number | null = null;
+  if (result.returnValue !== undefined) {
+    try {
+      id = toNumber(result.returnValue);
+    } catch {
+      id = null;
+    }
+  }
+  return { ...result, id };
 }
 
 /**
@@ -512,13 +523,6 @@ export function deactivatePlan(ctx: WriteCtx, planId: number): Promise<TxResult>
 
 // ---- events ----
 
-/**
- * The node's oldest retained ledger advances every few seconds; starting a
- * little inside the window avoids "startLedger must be within the ledger
- * range" when it moves between our two requests.
- */
-const WINDOW_MARGIN = 200;
-
 export function decodeChargeEvent(event: rpc.Api.EventResponse): ChargeEvent {
   const data = scValToNative(event.value) as Raw;
   return {
@@ -569,6 +573,9 @@ export async function getChargeEvents(
   const fromLedger = oldest + WINDOW_MARGIN;
   const { events, latestLedger, truncated } = await walkEvents(server, filters, decodeChargeEvent, fromLedger);
   return { events, fromLedger, latestLedger, truncated };
+  const fromLedger = eventWindowStart(oldest);
+  const { events, latestLedger } = await walkEvents(server, filters, decodeChargeEvent, fromLedger);
+  return { events, fromLedger, latestLedger };
 }
 
 /**

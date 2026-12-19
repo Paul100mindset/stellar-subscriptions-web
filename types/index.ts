@@ -73,7 +73,16 @@ export interface ChargeEvent {
   txHash: string;
 }
 
-export type TxPhase = "idle" | "checking" | "building" | "signing" | "submitting" | "confirming" | "success" | "error";
+export type TxPhase =
+  | "idle"
+  | "checking"
+  | "building"
+  | "signing"
+  | "submitting"
+  | "confirming"
+  | "success"
+  | "error"
+  | "timeout";
 
 export interface TxResult {
   hash: string;

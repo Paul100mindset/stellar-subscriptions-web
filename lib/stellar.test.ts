@@ -4,6 +4,9 @@ import { LEDGER_SECONDS as FORMAT_LEDGER_SECONDS } from "./format";
 import { LEDGER_SECONDS } from "./stellar";
 import { walkEvents } from "./stellar";
 import { ContractError, readContract } from "./stellar";
+import { explainError, walkEvents, withRetry } from "./stellar";
+import { ContractError, explainError, readContract, withRetry } from "./stellar";
+import { WINDOW_MARGIN, eventWindowStart } from "./stellar";
 
 describe("withRetry", () => {
   beforeEach(() => {
@@ -219,5 +222,12 @@ describe("walkEvents", () => {
       cursor: "cursor-38",
       limit: 200,
     });
+  });
+});
+
+describe("eventWindowStart", () => {
+  it("starts WINDOW_MARGIN ledgers inside the node's oldest ledger", () => {
+    expect(eventWindowStart(4_000_000)).toBe(4_000_000 + WINDOW_MARGIN);
+    expect(WINDOW_MARGIN).toBe(200);
   });
 });

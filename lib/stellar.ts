@@ -76,11 +76,14 @@ export function getServer(network: Network): rpc.Server {
 export class ContractError extends Error {
   readonly detail?: string;
   readonly code?: number;
-  constructor(message: string, detail?: string, code?: number) {
+  /** Set when a submitted transaction's confirmation timed out (#460). */
+  readonly hash?: string;
+  constructor(message: string, detail?: string, code?: number, hash?: string) {
     super(message);
     this.name = "ContractError";
     this.detail = detail;
     this.code = code;
+    this.hash = hash;
   }
 }
 
@@ -271,10 +274,20 @@ async function confirm(server: rpc.Server, hash: string, timeoutMs = 60_000): Pr
       throw new ContractError(
         "Still waiting for the network to confirm. It may yet succeed — check the explorer before retrying.",
         hash,
+        undefined,
+        hash,
       );
     }
     await sleep(2_000);
   }
+}
+
+/**
+ * Re-check a submitted transaction's status without waiting. Returns the raw
+ * RPC response so callers can tell "not found yet" from a final outcome.
+ */
+export async function checkTransaction(network: Network, hash: string): Promise<rpc.Api.GetTransactionResponse> {
+  return withRetry(() => getServer(network).getTransaction(hash));
 }
 
 export async function getLatestLedger(network: Network): Promise<number> {
@@ -286,8 +299,20 @@ export async function getLatestLedger(network: Network): Promise<number> {
 export const PAGE_SIZE = 200;
 /** Upper bound on pages walked by {@link walkEvents}. */
 export const MAX_PAGES = 40;
-/** Ledgers of slack subtracted when computing an event window start. */
-export const WINDOW_MARGIN = 100;
+/**
+ * Ledgers of slack added to the node's oldest retained ledger when computing
+ * an event window start. The oldest ledger advances every few seconds, so
+ * starting a little inside the window avoids "startLedger must be within the
+ * ledger range" when it moves between our two requests. 200 ledgers is roughly
+ * 20 minutes at the ~5s average close time — far more than the few seconds of
+ * drift between requests, while still covering nearly the whole window.
+ */
+export const WINDOW_MARGIN = 200;
+
+/** The first ledger to request events from, given the node's oldest ledger. */
+export function eventWindowStart(oldestLedger: number): number {
+  return oldestLedger + WINDOW_MARGIN;
+}
 
 /**
  * The ledger encoded in a paging cursor. Cursors are `toid` values: the
