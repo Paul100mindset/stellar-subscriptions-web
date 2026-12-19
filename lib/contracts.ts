@@ -14,6 +14,7 @@ import {
   arg,
   eventWindowStart,
   getEventWindow,
+  getServer,
   invokeContract,
   readContract,
   walkEvents,
