@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { isAccountFunded, getFriendbotUrl } from "@/lib/stellar-account";
 import { useWallet } from "@/hooks/useWallet";
 
@@ -14,25 +14,35 @@ export function AccountFundingStatus() {
   const [funded, setFunded] = useState<boolean | null>(null);
   const [checking, setChecking] = useState(false);
 
-  useEffect(() => {
+  const checkFunding = useCallback(async () => {
     if (!address) {
       setFunded(null);
       return;
     }
 
     setChecking(true);
-    void (async () => {
-      try {
-        const isFunded = await isAccountFunded(address, network);
-        setFunded(isFunded);
-      } catch (err) {
-        console.error("Failed to check account funding status:", err);
-        setFunded(null);
-      } finally {
-        setChecking(false);
-      }
-    })();
+    try {
+      const isFunded = await isAccountFunded(address, network);
+      setFunded(isFunded);
+    } catch (err) {
+      console.error("Failed to check account funding status:", err);
+      setFunded(null);
+    } finally {
+      setChecking(false);
+    }
   }, [address, network]);
+
+  useEffect(() => {
+    void checkFunding();
+  }, [checkFunding]);
+
+  useEffect(() => {
+    const onFocus = () => {
+      void checkFunding();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [checkFunding]);
 
   if (!address || funded === true || funded === null) {
     return null;
@@ -47,20 +57,40 @@ export function AccountFundingStatus() {
           <p className="text-sm text-muted">
             Your Testnet account needs to be funded before you can transact. Use Friendbot below.
           </p>
-          <a
-            href={getFriendbotUrl(address)}
-            target="_blank"
-            rel="noreferrer"
-            className="btn-primary inline-block text-sm py-2 px-3"
-          >
-            Fund with Friendbot
-          </a>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={getFriendbotUrl(address)}
+              target="_blank"
+              rel="noreferrer"
+              className="btn-primary inline-block text-sm py-2 px-3"
+            >
+              Fund with Friendbot
+            </a>
+            <button
+              type="button"
+              onClick={() => void checkFunding()}
+              disabled={checking}
+              className="btn-secondary text-sm py-2 px-3 disabled:opacity-50"
+            >
+              {checking ? "Checking…" : "Check again"}
+            </button>
+          </div>
         </div>
       ) : (
-        <p className="text-sm text-muted">
-          Mainnet accounts must be funded with real XLM before you can transact. You can purchase XLM
-          from an exchange or transfer from another account.
-        </p>
+        <div className="space-y-2">
+          <p className="text-sm text-muted">
+            Mainnet accounts must be funded with real XLM before you can transact. You can purchase
+            XLM from an exchange or transfer from another account.
+          </p>
+          <button
+            type="button"
+            onClick={() => void checkFunding()}
+            disabled={checking}
+            className="btn-secondary text-sm py-2 px-3 disabled:opacity-50"
+          >
+            {checking ? "Checking…" : "Check again"}
+          </button>
+        </div>
       )}
     </div>
   );
