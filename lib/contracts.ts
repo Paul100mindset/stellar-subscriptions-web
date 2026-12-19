@@ -603,7 +603,6 @@ export async function getChargeEvents(
   network: Network,
   merchant: string,
 ): Promise<ChargeEventsResult> {
-  const server = getServer(network);
   const { oldest } = await getEventWindow(network);
   const filters: rpc.Api.EventFilter[] = [
     {
@@ -616,6 +615,7 @@ export async function getChargeEvents(
   ];
 
   const fromLedger = oldest + WINDOW_MARGIN;
+  const { events, latestLedger } = await walkEvents(network, filters, decodeChargeEvent, fromLedger);
   const { events, latestLedger, truncated } = await walkEvents(server, filters, decodeChargeEvent, fromLedger);
   return { events, fromLedger, latestLedger, truncated };
   const fromLedger = eventWindowStart(oldest);
