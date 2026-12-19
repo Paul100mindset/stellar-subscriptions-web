@@ -7,6 +7,7 @@ import { useMerchantSubscriptions } from "@/hooks/useSubscriptions";
 import { getChargeEvents, getTokenInfo } from "@/lib/contracts";
 import { formatToken, pluralize, shortAddress } from "@/lib/format";
 import { summarizeChargedToday } from "@/lib/charges";
+import RevenueChart from "@/components/merchant/RevenueChart";
 import type { ChargeEvent, Subscription } from "@/types";
 
 export interface TokenMetadata {
@@ -140,6 +141,72 @@ export function MerchantChargedToday({ merchant }: { merchant: string | null }) 
 
   return (
     <ChargedToday
+      events={events}
+      tokenBySubscription={tokenBySubscription}
+      tokens={tokens}
+      loading={charges.loading}
+      error={charges.error}
+    />
+  );
+}
+
+/**
+ * Fetches the merchant's recent charges and the token metadata needed to
+ * label them, then renders {@link RevenueChart}.
+ */
+export function MerchantRevenueChart({ merchant }: { merchant: string | null }) {
+  const { network } = useWallet();
+  const { data: subscriptions } = useMerchantSubscriptions(merchant);
+  const charges = useAsync(merchant ? () => getChargeEvents(network, merchant) : null, [network, merchant]);
+
+  const events = charges.data?.events ?? NO_EVENTS;
+
+  const tokenBySubscription = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const subscription of subscriptions ?? NO_SUBSCRIPTIONS) {
+      map.set(subscription.id, subscription.token);
+    }
+    return map;
+  }, [subscriptions]);
+
+  const tokenIds = useMemo(() => {
+    const ids = new Set<string>(tokenBySubscription.values());
+    return [...ids].sort();
+  }, [tokenBySubscription]);
+
+  const [tokens, setTokens] = useState<Record<string, TokenMetadata>>({});
+
+  useEffect(() => {
+    if (tokenIds.length === 0) {
+      setTokens((previous) => (Object.keys(previous).length === 0 ? previous : {}));
+      return;
+    }
+
+    let cancelled = false;
+    Promise.all(
+      tokenIds.map(async (token) => {
+        try {
+          const info = await getTokenInfo(network, token);
+          return [token, { symbol: info.symbol, decimals: info.decimals }] as const;
+        } catch {
+          // Keep the raw amount visible rather than hiding the series.
+          return null;
+        }
+      }),
+    ).then((entries) => {
+      if (cancelled) return;
+      setTokens(
+        Object.fromEntries(entries.filter((entry): entry is readonly [string, TokenMetadata] => entry !== null)),
+      );
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [network, tokenIds]);
+
+  return (
+    <RevenueChart
       events={events}
       tokenBySubscription={tokenBySubscription}
       tokens={tokens}
