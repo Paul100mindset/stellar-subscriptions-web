@@ -101,7 +101,7 @@ export default function SubscriberTable({ subscribers, fileName = 'subscribers.c
             rows.map((row) => {
               const noteKey = row.id ?? `${row.address}-${row.tokenAddress}`;
               return (
-                <tr key={`${row.address}-${row.tokenAddress}`} className="border-t border-line">
+                <tr key={String(noteKey)} className="border-t border-line">
                   <td className="py-2 pr-4 font-mono text-xs text-fg">{row.address}</td>
                   <td className="py-2 pr-4 text-fg">{row.formattedDisplay}</td>
                   <td className="py-2 pr-4 text-fg">{row.status}</td>
