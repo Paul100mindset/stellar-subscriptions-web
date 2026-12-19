@@ -14,6 +14,7 @@ import { AllowanceBanner } from "@/components/subscription/AllowanceBanner";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { LoadingBlock } from "@/components/ui/Spinner";
+import { Modal } from "@/components/ui/Modal";
 import { RequireWallet } from "@/components/wallet/RequireWallet";
 import { SubStatus, type Subscription } from "@/types";
 
@@ -233,9 +234,14 @@ function Subscriptions({ address }: { address: string }) {
       )}
 
       {pauseAllOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+        <Modal
+          labelledBy="pause-all-title"
+          escapeEnabled={!pauseAllRunning}
+          onClose={() => setPauseAllOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        >
           <div className="w-full max-w-md space-y-4 rounded-lg border border-border bg-surface p-6">
-            <h2 className="text-lg font-semibold text-fg">Pause all subscriptions?</h2>
+            <h2 id="pause-all-title" className="text-lg font-semibold text-fg">Pause all subscriptions?</h2>
             <p className="text-sm text-muted">The following subscriptions will be paused:</p>
             <ul className="max-h-48 space-y-1 overflow-y-auto text-sm text-fg">
               {activeSubs.map((sub) => (
@@ -269,7 +275,7 @@ function Subscriptions({ address }: { address: string }) {
               </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       <div className="flex flex-wrap items-center gap-4">
