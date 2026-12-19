@@ -1,39 +1,44 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { SorobanRpc } from '@stellar/stellar-sdk';
+import { getServer } from '@/lib/stellar';
 import { isAccountFunded, getFriendbotUrl } from './stellar-account';
+
+vi.mock('@/lib/stellar', () => ({
+  getServer: vi.fn(),
+}));
+
+const mockedGetServer = vi.mocked(getServer);
 
 describe('isAccountFunded', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    mockedGetServer.mockReset();
   });
 
   it('returns true when the account exists', async () => {
-    vi.spyOn(SorobanRpc.Server.prototype, 'getAccount').mockResolvedValue(
-      {} as never,
-    );
+    const getAccount = vi.fn().mockResolvedValue({} as never);
+    mockedGetServer.mockReturnValue({ getAccount } as never);
 
-    const result = await isAccountFunded('GABC123');
+    const result = await isAccountFunded('GABC123', 'testnet');
 
     expect(result).toBe(true);
+    expect(mockedGetServer).toHaveBeenCalledWith('testnet');
   });
 
   it('returns false when the account is not found', async () => {
-    vi.spyOn(SorobanRpc.Server.prototype, 'getAccount').mockRejectedValue(
-      new Error('account not found'),
-    );
+    const getAccount = vi.fn().mockRejectedValue(new Error('account not found'));
+    mockedGetServer.mockReturnValue({ getAccount } as never);
 
-    const result = await isAccountFunded('GABC123');
+    const result = await isAccountFunded('GABC123', 'testnet');
 
     expect(result).toBe(false);
   });
 
   it('re-throws unexpected errors', async () => {
     const unexpectedError = new Error('unexpected failure');
-    vi.spyOn(SorobanRpc.Server.prototype, 'getAccount').mockRejectedValue(
-      unexpectedError,
-    );
+    const getAccount = vi.fn().mockRejectedValue(unexpectedError);
+    mockedGetServer.mockReturnValue({ getAccount } as never);
 
-    await expect(isAccountFunded('GABC123')).rejects.toThrow(
+    await expect(isAccountFunded('GABC123', 'testnet')).rejects.toThrow(
       'unexpected failure',
     );
   });
