@@ -191,7 +191,7 @@ export function CreatePlanForm({ onCreated }: CreatePlanFormProps) {
         <p className="text-xs text-gray-600">
           Not sure which token to use? Read the{' '}
           <a
-            href="/docs/token-support.md"
+            href="https://github.com/stellar-sub/stellar-subscriptions-web/blob/main/docs/token-support.md"
             className="underline"
             target="_blank"
             rel="noreferrer"
