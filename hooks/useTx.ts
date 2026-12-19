@@ -28,6 +28,8 @@ export function useTx(): TxState {
   const [error, setError] = useState<string | null>(null);
   // Tracks the hash we've already toasted so each successful write fires once.
   const toastedHash = useRef<string | null>(null);
+  // Guards against a second write starting while one is still in flight (#458).
+  const inFlight = useRef(false);
 
   const reset = useCallback(() => {
     setPhase("idle");
@@ -64,6 +66,8 @@ export function useTx(): TxState {
 
   const run = useCallback(
     async <T extends TxResult>(action: (ctx: WriteCtx) => Promise<T>): Promise<T | null> => {
+      if (inFlight.current) return null;
+      inFlight.current = true;
       setError(null);
       setHash(null);
       toastedHash.current = null;
@@ -78,6 +82,8 @@ export function useTx(): TxState {
         setError(e instanceof Error ? e.message : "Something went wrong. Nothing was changed.");
         setPhase("error");
         return null;
+      } finally {
+        inFlight.current = false;
       }
     },
     [writeCtx],
