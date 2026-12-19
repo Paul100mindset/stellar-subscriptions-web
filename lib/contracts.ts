@@ -12,6 +12,7 @@ import {
   LEDGER_SECONDS,
   NETWORKS,
   arg,
+  eventWindowStart,
   getEventWindow,
   invokeContract,
   readContract,
@@ -522,13 +523,6 @@ export function deactivatePlan(ctx: WriteCtx, planId: number): Promise<TxResult>
 
 // ---- events ----
 
-/**
- * The node's oldest retained ledger advances every few seconds; starting a
- * little inside the window avoids "startLedger must be within the ledger
- * range" when it moves between our two requests.
- */
-const WINDOW_MARGIN = 200;
-
 export function decodeChargeEvent(event: rpc.Api.EventResponse): ChargeEvent {
   const data = scValToNative(event.value) as Raw;
   return {
@@ -574,7 +568,7 @@ export async function getChargeEvents(
     },
   ];
 
-  const fromLedger = oldest + WINDOW_MARGIN;
+  const fromLedger = eventWindowStart(oldest);
   const { events, latestLedger } = await walkEvents(server, filters, decodeChargeEvent, fromLedger);
   return { events, fromLedger, latestLedger };
 }

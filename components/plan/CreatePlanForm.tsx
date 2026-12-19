@@ -110,8 +110,11 @@ export function CreatePlanForm({ onCreated }: CreatePlanFormProps) {
     periodDays !== null &&
     merchant.trim() !== '' &&
     !capTooSmall &&
+    phase !== 'checking' &&
+    phase !== 'building' &&
     phase !== 'signing' &&
-    phase !== 'submitting';
+    phase !== 'submitting' &&
+    phase !== 'confirming';
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
