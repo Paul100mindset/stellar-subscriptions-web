@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSubscriptions } from "@/hooks/useSubscriptions";
@@ -106,6 +106,8 @@ function Subscriptions({ address }: { address: string }) {
   const [pauseAllOpen, setPauseAllOpen] = useState(false);
   const [pauseAllRunning, setPauseAllRunning] = useState(false);
   const [pauseAllResults, setPauseAllResults] = useState<PauseAllResult[] | null>(null);
+  const [pauseAllProgress, setPauseAllProgress] = useState(0);
+  const pauseAllStopRef = useRef(false);
 
   const statusFilter = parseStatusParam(searchParams.get("status"));
   const sortKey = parseSortParam(searchParams.get("sort"));
@@ -126,15 +128,19 @@ function Subscriptions({ address }: { address: string }) {
   );
 
   async function runPauseAll() {
+    pauseAllStopRef.current = false;
+    setPauseAllProgress(0);
     setPauseAllRunning(true);
     const results: PauseAllResult[] = [];
     for (const sub of activeSubs) {
+      if (pauseAllStopRef.current) break;
       try {
         await tx.run(() => pauseSubscription(address, sub.id));
         results.push({ sub, ok: true });
       } catch (err) {
         results.push({ sub, ok: false, error: err instanceof Error ? err.message : String(err) });
       }
+      setPauseAllProgress(results.length);
     }
     setPauseAllResults(results);
     setPauseAllRunning(false);
@@ -237,16 +243,29 @@ function Subscriptions({ address }: { address: string }) {
               ))}
             </ul>
             <div className="flex justify-end gap-2">
+              {pauseAllRunning ? (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => {
+                    pauseAllStopRef.current = true;
+                  }}
+                >
+                  Stop after current
+                </button>
+              ) : (
+                <button type="button" className="btn-secondary" onClick={() => setPauseAllOpen(false)}>
+                  Cancel
+                </button>
+              )}
               <button
                 type="button"
-                className="btn-secondary"
-                onClick={() => setPauseAllOpen(false)}
+                className="btn-primary"
+                onClick={runPauseAll}
                 disabled={pauseAllRunning}
+                aria-live="polite"
               >
-                Cancel
-              </button>
-              <button type="button" className="btn-primary" onClick={runPauseAll} disabled={pauseAllRunning}>
-                {pauseAllRunning ? "Pausing…" : "Pause all"}
+                {pauseAllRunning ? `Pausing ${pauseAllProgress} of ${activeSubs.length}` : "Pause all"}
               </button>
             </div>
           </div>
