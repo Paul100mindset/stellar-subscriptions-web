@@ -24,6 +24,8 @@ export interface ChargedTodayProps {
   now?: Date;
   loading?: boolean;
   error?: unknown;
+  /** True when the event walk stopped early, so the totals are incomplete. */
+  truncated?: boolean;
 }
 
 const NO_EVENTS: readonly ChargeEvent[] = [];
@@ -40,6 +42,7 @@ export function ChargedToday({
   now,
   loading = false,
   error = null,
+  truncated = false,
 }: ChargedTodayProps) {
   const summary = useMemo(
     () => summarizeChargedToday(events, { now, tokenBySubscription }),
@@ -76,6 +79,13 @@ export function ChargedToday({
                 );
               })}
             </ul>
+          )}
+
+          {truncated && (
+            <p className="mt-3 text-xs text-amber-700" role="status">
+              Charge history is incomplete: only the most recent events were loaded, so these totals may be lower than
+              the real amount.
+            </p>
           )}
         </>
       )}
@@ -145,6 +155,7 @@ export function MerchantChargedToday({ merchant }: { merchant: string | null }) 
       tokens={tokens}
       loading={charges.loading}
       error={charges.error}
+      truncated={charges.data?.truncated ?? false}
     />
   );
 }

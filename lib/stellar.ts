@@ -90,6 +90,13 @@ export class ContractError extends Error {
 /** Contract error code → sentence, one table per contract. */
 export type ErrorTable = Record<number, string>;
 
+/**
+ * Host error codes that mean the payer cannot cover the transfer: the token
+ * contract's `InsufficientBalance` (contract error #10) and the classic
+ * `BalanceError` / `TrustLineMissing` host errors.
+ */
+const INSUFFICIENT_FUNDS_HOST_CODES = new Set([10, 13]);
+
 /** Turn a raw simulation / host error into a sentence using `errors`. */
 export function explainError(raw: string, errors: ErrorTable): ContractError {
   const match = /Error\(Contract,\s*#(\d+)\)/.exec(raw);
@@ -97,7 +104,8 @@ export function explainError(raw: string, errors: ErrorTable): ContractError {
     const code = Number(match[1]);
     return new ContractError(errors[code] ?? `The contract rejected this (error ${code}).`, raw, code);
   }
-  if (/balance|insufficient|trustline/i.test(raw)) {
+  const host = /Error\((?:Storage|Auth|Context|WasmVm|Value|Budget),\s*#(\d+)\)/.exec(raw);
+  if (host && INSUFFICIENT_FUNDS_HOST_CODES.has(Number(host[1]))) {
     return new ContractError("The account doesn't hold enough of this token.", raw);
   }
   return new ContractError("The network couldn't complete this request.", raw);
@@ -324,10 +332,11 @@ export async function walkEvents<T>(
   filters: rpc.Api.EventFilter[],
   decoder: (event: rpc.Api.EventResponse) => T,
   startLedger: number,
-): Promise<{ events: T[]; latestLedger: number }> {
+): Promise<{ events: T[]; latestLedger: number; truncated: boolean }> {
   const events: T[] = [];
   let cursor: string | undefined;
   let latestLedger = startLedger;
+  let truncated = true;
 
   for (let page = 0; page < MAX_PAGES; page++) {
     const res = await withRetry(() =>
@@ -340,11 +349,14 @@ export async function walkEvents<T>(
     );
     latestLedger = res.latestLedger;
     for (const event of res.events) events.push(decoder(event));
-    if (!res.cursor || cursorLedger(res.cursor) >= res.latestLedger) break;
+    if (!res.cursor || cursorLedger(res.cursor) >= res.latestLedger) {
+      truncated = false;
+      break;
+    }
     cursor = res.cursor;
   }
 
-  return { events, latestLedger };
+  return { events, latestLedger, truncated };
 }
 
 /** Oldest and latest ledger the RPC node still holds events for. */

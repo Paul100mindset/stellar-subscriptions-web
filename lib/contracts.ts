@@ -544,6 +544,8 @@ export interface ChargeEventsResult {
   fromLedger: number;
   /** The latest ledger the node reported when the walk finished. */
   latestLedger: number;
+  /** True when the walk stopped at `MAX_PAGES` before reaching the latest ledger. */
+  truncated: boolean;
 }
 
 /**
@@ -568,6 +570,9 @@ export async function getChargeEvents(
     },
   ];
 
+  const fromLedger = oldest + WINDOW_MARGIN;
+  const { events, latestLedger, truncated } = await walkEvents(server, filters, decodeChargeEvent, fromLedger);
+  return { events, fromLedger, latestLedger, truncated };
   const fromLedger = eventWindowStart(oldest);
   const { events, latestLedger } = await walkEvents(server, filters, decodeChargeEvent, fromLedger);
   return { events, fromLedger, latestLedger };
