@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { isAccountFunded, getFriendbotUrl } from "@/lib/stellar-account";
 import { useWallet } from "@/hooks/useWallet";
 
@@ -13,27 +13,38 @@ export function AccountFundingStatus() {
   const { address, network } = useWallet();
   const [funded, setFunded] = useState<boolean | null>(null);
   const [checking, setChecking] = useState(false);
+  // Identifies the latest funding check; responses from older checks are ignored.
+  const requestIdRef = useRef(0);
 
   const checkFunding = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+
     if (!address) {
       setFunded(null);
+      setChecking(false);
       return;
     }
 
     setChecking(true);
     try {
       const isFunded = await isAccountFunded(address, network);
+      if (requestId !== requestIdRef.current) return;
       setFunded(isFunded);
     } catch (err) {
+      if (requestId !== requestIdRef.current) return;
       console.error("Failed to check account funding status:", err);
       setFunded(null);
     } finally {
-      setChecking(false);
+      if (requestId === requestIdRef.current) setChecking(false);
     }
   }, [address, network]);
 
   useEffect(() => {
     void checkFunding();
+    return () => {
+      // Invalidate in-flight checks when the address/network changes or on unmount.
+      requestIdRef.current += 1;
+    };
   }, [checkFunding]);
 
   useEffect(() => {
