@@ -241,11 +241,11 @@ function Subscriptions({ address }: { address: string }) {
                 type="button"
                 className="btn-secondary"
                 onClick={() => setPauseAllOpen(false)}
-                disabled={pauseAllRunning}
+                disabled={pauseAllRunning || tx.pending}
               >
                 Cancel
               </button>
-              <button type="button" className="btn-primary" onClick={runPauseAll} disabled={pauseAllRunning}>
+              <button type="button" className="btn-primary" onClick={runPauseAll} disabled={pauseAllRunning || tx.pending}>
                 {pauseAllRunning ? "Pausing…" : "Pause all"}
               </button>
             </div>
