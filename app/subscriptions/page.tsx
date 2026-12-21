@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSubscriptions } from "@/hooks/useSubscriptions";
 import { useTx } from "@/hooks/useTx";
-import { pauseSubscription } from "@/lib/contract";
+import { pauseSubscription } from "@/lib/contracts";
 import { sortForDisplay } from "@/lib/subscription";
 import { scoreHealth, type HealthLevel } from "@/lib/subscription-health";
 import { CommittedSpend } from "@/components/subscription/CommittedSpend";
@@ -115,6 +115,9 @@ function Subscriptions({ address }: { address: string }) {
 
   const activeSubs = subs.data?.filter((sub) => sub.status === SubStatus.Active) ?? [];
   const activeCount = subs.data ? activeSubs.length : undefined;
+  const hasMore = subs.hasMore ?? false;
+  const loadingMore = subs.isLoadingMore ?? false;
+  const loadMore = subs.loadMore;
 
   useEffect(() => {
     document.title = subscriptionsTitle(activeCount);
@@ -136,8 +139,12 @@ function Subscriptions({ address }: { address: string }) {
     for (const sub of activeSubs) {
       if (pauseAllStopRef.current) break;
       try {
-        await tx.run(() => pauseSubscription(address, sub.id));
-        results.push({ sub, ok: true });
+        const result = await tx.run((ctx) => pauseSubscription(ctx, sub.id));
+        if (result) {
+          results.push({ sub, ok: true });
+        } else {
+          results.push({ sub, ok: false, error: "Transaction failed" });
+        }
       } catch (err) {
         results.push({ sub, ok: false, error: err instanceof Error ? err.message : String(err) });
       }
@@ -170,7 +177,7 @@ function Subscriptions({ address }: { address: string }) {
     router.replace(qs ? `?${qs}` : "?");
   }
 
-  if (subs.error) {
+  if (subs.error && !subs.data) {
     return <ErrorState error={subs.error} title="Couldn't load your subscriptions" onRetry={subs.reload} />;
   }
   if (!subs.data) return <LoadingBlock label="Loading your subscriptions" />;
@@ -272,6 +279,14 @@ function Subscriptions({ address }: { address: string }) {
                 aria-live="polite"
               >
                 {pauseAllRunning ? `Pausing ${pauseAllProgress} of ${activeSubs.length}` : "Pause all"}
+                className="btn-secondary"
+                onClick={() => setPauseAllOpen(false)}
+                disabled={pauseAllRunning || tx.pending}
+              >
+                Cancel
+              </button>
+              <button type="button" className="btn-primary" onClick={runPauseAll} disabled={pauseAllRunning || tx.pending}>
+                {pauseAllRunning ? "Pausing…" : "Pause all"}
               </button>
             </div>
           </div>
@@ -316,6 +331,10 @@ function Subscriptions({ address }: { address: string }) {
         </div>
       </div>
 
+      {subs.error && (
+        <ErrorState error={subs.error} title="Couldn't load more subscriptions" onRetry={subs.reload} />
+      )}
+
       {ordered.length === 0 ? (
         <EmptyState
           title={`No ${statusFilter} subscriptions`}
@@ -332,6 +351,16 @@ function Subscriptions({ address }: { address: string }) {
           ))}
         </ul>
       )}
+
+      {hasMore && loadMore && (
+        <div className="flex justify-center">
+          <button type="button" className="btn-secondary" onClick={() => loadMore()} disabled={loadingMore}>
+            {loadingMore ? "Loading more…" : "Load more"}
+          </button>
+        </div>
+      )}
+
+      {loadingMore && <LoadingBlock label="Loading more subscriptions" />}
     </div>
   );
 }

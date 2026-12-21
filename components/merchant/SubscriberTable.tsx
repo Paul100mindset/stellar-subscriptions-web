@@ -5,6 +5,7 @@ import { WalletContext } from '@/hooks/useWallet';
 import { useSubscriptionNotes } from '@/hooks/useSubscriptionNotes';
 import { useToken } from '@/hooks/useToken';
 import { buildCsv } from '@/lib/csv';
+import { AddressLink } from '@/components/ui/AddressLink';
 import type { Network } from '@/types';
 
 export interface Subscriber {
@@ -99,6 +100,8 @@ export default function SubscriberTable({ subscribers, fileName = 'subscribers.c
               return (
                 <tr key={String(noteKey)} className="border-t border-line">
                   <td className="py-2 pr-4 font-mono text-xs text-fg">{row.address}</td>
+                <tr key={`${row.address}-${row.tokenAddress}`} className="border-t border-line">
+                  <td className="py-2 pr-4 text-fg"><AddressLink address={row.address} /></td>
                   <td className="py-2 pr-4 text-fg">{row.formattedDisplay}</td>
                   <td className="py-2 pr-4 text-fg">{row.status}</td>
                   <td className="py-2">
